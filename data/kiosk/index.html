@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#751f2b">
+  <title>AquaGuard Fountain</title>
+  <link rel="stylesheet" href="/kiosk/kiosk.css">
+</head>
+<body>
+  <main class="kiosk-shell" id="main-content">
+    <header class="kiosk-header">
+      <a class="brand-lockup" href="/kiosk/" aria-label="AquaGuard home">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span><strong>AquaGuard</strong><small>Fountain station</small></span>
+      </a>
+      <time class="kiosk-clock" id="kiosk-clock" aria-label="Current time">--:--</time>
+    </header>
+
+    <div class="kiosk-content">
+      <section class="kiosk-status unknown" aria-live="polite" aria-atomic="true">
+        <span class="status-indicator" aria-hidden="true"></span>
+        <div><small>Fountain status</small><strong id="condition-label">Unknown</strong></div>
+        <span class="connection-label" id="connection-label">Waiting for readings</span>
+      </section>
+
+      <section class="kiosk-service-strip"><span>Last filter service</span><strong id="kiosk-last-service">Not recorded</strong></section>
+
+      <section class="kiosk-readings" aria-label="Latest water readings">
+        <article><span>pH</span><strong><span data-reading-value="ph">—</span></strong><small>Display only</small></article>
+        <article><span>TDS</span><strong><span data-reading-value="tds">—</span> <small>ppm</small></strong><small>Total dissolved solids</small></article>
+        <article><span>Turbidity</span><strong><span data-reading-value="turbidity">—</span> <small>NTU</small></strong><small>Water clarity</small></article>
+      </section>
+
+      <section class="kiosk-impact" aria-label="Water served">
+        <article><span>Servings</span><strong id="kiosk-session-count">0</strong></article>
+        <article><span>Estimated volume</span><strong id="kiosk-volume">Not calibrated</strong></article>
+        <article><span>500 mL bottles saved</span><strong id="kiosk-bottles">Not calibrated</strong></article>
+      </section>
+
+      <section class="temperature-modes" aria-label="Water temperature">
+        <button type="button" id="cold-mode" data-mode="cold" aria-pressed="true">Cold</button>
+        <button type="button" id="room-mode" data-mode="room_temperature" aria-pressed="false">Room temperature</button>
+      </section>
+
+      <section class="kiosk-modes" aria-label="Choose serving size">
+        <button type="button" data-preset="Cup" data-duration="3" disabled><strong>Cup</strong><small>3 seconds</small></button>
+        <button type="button" data-preset="Bottle" data-duration="8" disabled><strong>Bottle</strong><small>8 seconds</small></button>
+        <button type="button" data-preset="Tumbler" data-duration="12" disabled><strong>Tumbler</strong><small>12 seconds</small></button>
+      </section>
+
+      <details class="parameter-info">
+        <summary>About these readings</summary>
+        <div><p><strong>pH</strong> describes how acidic or alkaline water is. It is shown for reference and is not used by the current condition rule.</p><p><strong>TDS</strong> estimates dissolved substances in the water; it does not identify which substances are present.</p><p><strong>Turbidity</strong> indicates how cloudy the water is from suspended particles.</p><p class="kiosk-notice">These post-filtration indicators do not certify that water is potable or safe to drink.</p></div>
+      </details>
+
+      <div class="dispense-modal" id="dispense-modal" role="dialog" aria-modal="true" aria-labelledby="dispense-title" hidden>
+        <div class="dispense-dialog">
+          <p class="eyebrow">Dispensing</p>
+          <h2 id="dispense-title">Water</h2>
+          <div class="dispense-countdown" id="dispense-countdown">10</div>
+          <p id="dispense-status" aria-live="polite">Water flow is active.</p>
+          <button type="button" id="stop-dispensing" class="stop-dispensing">Stop water</button>
+        </div>
+      </div>
+
+    </div>
+  </main>
+  <section class="maintenance-screen" id="maintenance-screen" aria-live="assertive" hidden>
+    <span class="maintenance-mark" aria-hidden="true"><i class="fa-solid fa-screwdriver-wrench"></i></span>
+    <p class="eyebrow">AquaGuard Fountain</p>
+    <h1>Under Maintenance</h1>
+    <p>This fountain is temporarily unavailable while service is in progress.</p>
+  </section>
+  <script src="/kiosk/kiosk.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+# Arduino / ESP32 build output
+build/
+*.bin
+*.elf
+*.hex
+*.map
+
+# Arduino IDE caches
+*.s#*
+*.b#*
+*.l#*
+
+# Secrets and local configuration
+hardware_config.local.h
+.env
+.env.*
+*.pem
+*.key
+
+# VS Code
+.vscode/
+*.code-workspace
+
+# OS metadata
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
+*.temp
