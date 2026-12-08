@@ -9,6 +9,7 @@
 
 using namespace KioskConfig;
 
+// Restore a readings queue left in its temporary path by an interrupted rewrite.
 void AquaGuardKiosk::recoverReadingsQueue() {
   if (!filesystemReady || !LittleFS.exists(READINGS_QUEUE_TEMP_PATH)) return;
   if (!LittleFS.exists(READINGS_QUEUE_PATH)) {
@@ -18,6 +19,7 @@ void AquaGuardKiosk::recoverReadingsQueue() {
   }
 }
 
+// Recover the dispensing audit queue using the same temporary-file rule.
 void AquaGuardKiosk::recoverDispensingQueue() {
   if (!filesystemReady || !LittleFS.exists(DISPENSING_QUEUE_TEMP_PATH)) return;
   if (!LittleFS.exists(DISPENSING_QUEUE_PATH)) {
@@ -27,9 +29,11 @@ void AquaGuardKiosk::recoverDispensingQueue() {
   }
 }
 
+// Add the latest sensor sample to the persistent upload queue as one JSON record.
 void AquaGuardKiosk::queueSensorReading() {
   if (!filesystemReady) return;
   const time_t capturedAt = time(nullptr);
+  // Use NTP-backed timestamps so each queued reading has a meaningful event time.
   if (capturedAt < 1700000000) {
     if (!clockWarningPrinted) {
       Serial.println("Waiting for NTP time sync; sensor readings are not queued yet.");
@@ -62,6 +66,7 @@ void AquaGuardKiosk::queueSensorReading() {
   const size_t totalBytes = LittleFS.totalBytes();
   const size_t usedBytes = LittleFS.usedBytes();
   const size_t freeBytes = totalBytes > usedBytes ? totalBytes - usedBytes : 0;
+  // Reserve room to rewrite the queue safely during compaction.
   const size_t compactionSpaceNeeded = queuedBytes + 2 * recordBytes + FILESYSTEM_RESERVE_BYTES;
   if (queuedBytes + recordBytes > MAX_QUEUE_BYTES || freeBytes < compactionSpaceNeeded) {
     queueFile.close();
@@ -81,6 +86,7 @@ void AquaGuardKiosk::queueSensorReading() {
   queueFullWarningPrinted = false;
 }
 
+// Remove only server-acknowledged readings, writing the remaining queue atomically.
 bool AquaGuardKiosk::compactReadingsQueue(size_t acknowledgedCount) {
   File queueFile = LittleFS.open(READINGS_QUEUE_PATH, "r");
   if (!queueFile) return false;
@@ -126,6 +132,7 @@ bool AquaGuardKiosk::compactReadingsQueue(size_t acknowledgedCount) {
   return true;
 }
 
+// Send a bounded batch of queued readings and compact it only after full acknowledgement.
 void AquaGuardKiosk::flushReadingsQueue() {
   if (!filesystemReady || WiFi.status() != WL_CONNECTED || !backendConfigured() || dispensing) return;
   File queueFile = LittleFS.open(READINGS_QUEUE_PATH, "r");
@@ -134,6 +141,7 @@ void AquaGuardKiosk::flushReadingsQueue() {
   DynamicJsonDocument payload(6144);
   JsonArray readings = payload.createNestedArray("readings");
   size_t batchCount = 0;
+  // Stop at the batch limit so uploads fit the backend's expected request size.
   while (queueFile.available() && batchCount < MAX_UPLOAD_BATCH_SIZE) {
     String line = queueFile.readStringUntil('\n');
     if (line.isEmpty()) continue;
@@ -166,6 +174,7 @@ void AquaGuardKiosk::flushReadingsQueue() {
   String responseBody = status == 200 ? http.getString() : "";
   http.end();
 
+  // Keep the original queue unless the backend confirms every record in this batch.
   DynamicJsonDocument response(4096);
   if (status != 200 || deserializeJson(response, responseBody) ||
       response["processed_count"].as<size_t>() != batchCount) {
@@ -179,6 +188,7 @@ void AquaGuardKiosk::flushReadingsQueue() {
   Serial.printf("Uploaded and acknowledged %u queued readings.\n", static_cast<unsigned>(batchCount));
 }
 
+// Persist a completed dispensing session for later delivery to the audit endpoint.
 bool AquaGuardKiosk::queueCompletedDispense() {
   if (!filesystemReady) return false;
   StaticJsonDocument<192> payload;
@@ -209,6 +219,7 @@ bool AquaGuardKiosk::queueCompletedDispense() {
   return writtenBytes == recordBytes;
 }
 
+// Remove the one dispensing event acknowledged by the backend without losing later events.
 bool AquaGuardKiosk::compactDispensingQueue() {
   File queueFile = LittleFS.open(DISPENSING_QUEUE_PATH, "r");
   if (!queueFile) return false;
@@ -225,6 +236,7 @@ bool AquaGuardKiosk::compactDispensingQueue() {
   while (queueFile.available()) {
     String line = queueFile.readStringUntil('\n');
     if (line.length() == 0) continue;
+    // The upload sends only the first event, so retain every record after that one.
     if (!skippedAcknowledged) {
       skippedAcknowledged = true;
       continue;
@@ -252,6 +264,7 @@ bool AquaGuardKiosk::compactDispensingQueue() {
   return true;
 }
 
+// Upload the oldest completed dispensing event, retaining it until the server accepts it.
 void AquaGuardKiosk::flushDispensingQueue() {
   if (!filesystemReady || WiFi.status() != WL_CONNECTED || !backendConfigured() || dispensing) return;
   File queueFile = LittleFS.open(DISPENSING_QUEUE_PATH, "r");

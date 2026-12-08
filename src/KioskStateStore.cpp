@@ -9,6 +9,7 @@
 
 using namespace KioskConfig;
 
+// Save the latest kiosk settings to a temporary file before replacing the cached copy.
 void AquaGuardKiosk::persistKioskState() {
   if (!filesystemReady) return;
   StaticJsonDocument<384> state;
@@ -40,6 +41,7 @@ void AquaGuardKiosk::persistKioskState() {
   }
 }
 
+// Recover an interrupted save by keeping the temporary file only if no cached copy exists.
 void AquaGuardKiosk::recoverKioskState() {
   if (!filesystemReady || !LittleFS.exists(KIOSK_STATE_TEMP_PATH)) return;
   if (!LittleFS.exists(KIOSK_STATE_PATH)) {
@@ -49,6 +51,7 @@ void AquaGuardKiosk::recoverKioskState() {
   }
 }
 
+// Restore cached settings at startup so the kiosk can operate before contacting the backend.
 void AquaGuardKiosk::loadKioskState() {
   if (!filesystemReady) return;
   File file = LittleFS.open(KIOSK_STATE_PATH, "r");
@@ -68,6 +71,7 @@ void AquaGuardKiosk::loadKioskState() {
   file.close();
 }
 
+// Fetch the latest kiosk settings over authenticated HTTPS and refresh the local cache.
 void AquaGuardKiosk::refreshKioskState() {
   if (!filesystemReady || WiFi.status() != WL_CONNECTED || !backendConfigured() || dispensing) return;
   WiFiClientSecure secureClient;

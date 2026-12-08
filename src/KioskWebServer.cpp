@@ -9,12 +9,14 @@
 
 using namespace KioskConfig;
 
+// Serialize an API response document and send it as JSON.
 void AquaGuardKiosk::sendJson(int statusCode, JsonDocument& document) {
   String response;
   serializeJson(document, response);
   server.send(statusCode, "application/json", response);
 }
 
+// Serve a LittleFS asset without caching it so kiosk updates appear immediately.
 void AquaGuardKiosk::serveKioskFile(const char* path, const char* contentType) {
   File file = LittleFS.open(path, "r");
   if (!file) {
@@ -26,6 +28,7 @@ void AquaGuardKiosk::serveKioskFile(const char* path, const char* contentType) {
   file.close();
 }
 
+// Report whether a remote valve command was applied or rejected.
 bool AquaGuardKiosk::acknowledgeValveCommand(uint64_t commandId, const char* result) {
   WiFiClientSecure secureClient;
   secureClient.setCACert(AQUAGUARD_CA_CERT);
@@ -47,6 +50,7 @@ bool AquaGuardKiosk::acknowledgeValveCommand(uint64_t commandId, const char* res
   return status == 200;
 }
 
+// Fetch one pending valve command, apply it only when safe, then acknowledge the result.
 void AquaGuardKiosk::pollValveCommand() {
   if (WiFi.status() != WL_CONNECTED || !backendConfigured()) return;
   WiFiClientSecure secureClient;
@@ -72,6 +76,7 @@ void AquaGuardKiosk::pollValveCommand() {
   if (commandId == 0) return;
 
   bool applied = false;
+  // A repeated open command reuses its previous result instead of opening the valve twice.
   if (strcmp(command, "close") == 0) {
     manualValveOpen = false;
     stopDispensing();
@@ -97,7 +102,9 @@ void AquaGuardKiosk::pollValveCommand() {
   }
 }
 
+// Register the kiosk page, status API, and local or remote dispensing controls.
 void AquaGuardKiosk::configureKioskServer() {
+  // Send browser requests at the site root to the kiosk interface.
   server.on("/", HTTP_GET, [this]() {
     server.sendHeader("Location", "/kiosk/");
     server.send(302, "text/plain", "Redirecting to kiosk");
@@ -111,6 +118,16 @@ void AquaGuardKiosk::configureKioskServer() {
   server.on("/kiosk/kiosk.js", HTTP_GET, [this]() {
     serveKioskFile("/kiosk/kiosk.js", "application/javascript; charset=utf-8");
   });
+  server.on("/kiosk/resources/icons/cup.svg", HTTP_GET, [this]() {
+    serveKioskFile("/kiosk/resources/icons/cup.svg", "image/svg+xml");
+  });
+  server.on("/kiosk/resources/icons/bottle.svg", HTTP_GET, [this]() {
+    serveKioskFile("/kiosk/resources/icons/bottle.svg", "image/svg+xml");
+  });
+  server.on("/kiosk/resources/icons/tumbler.svg", HTTP_GET, [this]() {
+    serveKioskFile("/kiosk/resources/icons/tumbler.svg", "image/svg+xml");
+  });
+  // Expose current readings and availability for the kiosk frontend.
   server.on("/api/status", HTTP_GET, [this]() {
     StaticJsonDocument<512> response;
     response["condition"] = currentCondition();
@@ -141,6 +158,7 @@ void AquaGuardKiosk::configureKioskServer() {
     }
     sendJson(200, response);
   });
+  // Validate a kiosk preset and open the valve for its configured serving duration.
   server.on("/api/dispense", HTTP_POST, [this]() {
     StaticJsonDocument<96> request;
     if (deserializeJson(request, server.arg("plain")) ||
@@ -185,6 +203,60 @@ void AquaGuardKiosk::configureKioskServer() {
     StaticJsonDocument<96> response;
     response["accepted"] = true;
     response["duration_seconds"] = durationSeconds;
+    sendJson(200, response);
+  });
+  // Keep the control API compatible with clients that use the namespaced endpoint.
+  server.on("/api/control/dispensing", HTTP_POST, [this]() {
+    StaticJsonDocument<96> request;
+    if (deserializeJson(request, server.arg("plain")) ||
+        (request["mode"] != "cold" && request["mode"] != "room_temperature")) {
+      StaticJsonDocument<96> response;
+      response["error"] = "Mode must be cold or room_temperature";
+      sendJson(400, response);
+      return;
+    }
+    const unsigned int durationSeconds = request["duration_seconds"] | 0;
+    if (durationSeconds != 3 && durationSeconds != 8 && durationSeconds != 12) {
+      StaticJsonDocument<96> response;
+      response["error"] = "Duration must match a supported cup, bottle, or tumbler preset";
+      sendJson(400, response);
+      return;
+    }
+    if (maintenanceMode || manualValveOpen || pendingDispenseAudit ||
+        !readingIsFresh() || strcmp(currentCondition(), "Critical") == 0) {
+      StaticJsonDocument<96> response;
+      response["error"] = maintenanceMode ? "The kiosk is under maintenance"
+          : manualValveOpen ? "Close the remote valve before starting a serving"
+          : "Dispensing is blocked until readings are fresh and non-critical";
+      response["condition"] = currentCondition();
+      sendJson(409, response);
+      return;
+    }
+    const char* mode = request["mode"];
+    strncpy(activeDispensingMode, mode, sizeof(activeDispensingMode) - 1);
+    activeDispensingMode[sizeof(activeDispensingMode) - 1] = '\0';
+    activeDispenseDurationMs = durationSeconds * 1000UL;
+    dispenseStartedEpoch = time(nullptr);
+    activeDispenseSourceId = WiFi.macAddress();
+    activeDispenseSourceId.replace(":", "");
+    activeDispenseSourceId += "-";
+    activeDispenseSourceId += String(millis());
+    activeDispenseSourceId += "-";
+    activeDispenseSourceId += String(random(0x7fffffff), HEX);
+    dispensing = true;
+    manualValveOpen = false;
+    dispenseStartedAt = millis();
+    digitalWrite(VALVE_CONTROL_PIN, HIGH);
+    StaticJsonDocument<96> response;
+    response["accepted"] = true;
+    response["duration_seconds"] = durationSeconds;
+    sendJson(200, response);
+  });
+  // Stop the active serving through either supported stop endpoint.
+  server.on("/api/control/dispensing/stop", HTTP_POST, [this]() {
+    stopDispensing();
+    StaticJsonDocument<64> response;
+    response["stopped"] = true;
     sendJson(200, response);
   });
   server.on("/api/stop", HTTP_POST, [this]() {
